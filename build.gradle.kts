@@ -22,7 +22,7 @@ tasks.register<Delete>("clean") {
 val topLevelLibs = libs
 
 allprojects {
-    group = "app.vitune"
+    group = "app.himusic"
     version = "1.2.7"
 
     apply(plugin = "dev.detekt")

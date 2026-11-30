@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "app.vitune.compose.routing"
+    namespace = "app.himusic.compose.routing"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {

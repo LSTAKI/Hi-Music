@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "app.vitune.compose.preferences"
+    namespace = "app.himusic.compose.preferences"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
