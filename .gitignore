@@ -20,3 +20,4 @@ jniLibs/
 /.direnv
 /result*
 /repl-result*
+TODO.md
