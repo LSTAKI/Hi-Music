@@ -1,22 +1,24 @@
 plugins {
-    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
-}
-
-android {
-    namespace = "app.himusic.compose.reordering"
-    compileSdk { version = release(37) { minorApiLevel = 2 } }
-
-    defaultConfig {
-        minSdk = 21
-    }
 }
 
 kotlin {
     jvmToolchain(libs.versions.jvm.get().toInt())
-}
 
-dependencies {
-    implementation(platform(libs.compose.bom))
-    implementation(libs.compose.foundation)
+    android {
+        namespace = "app.himusic.compose.reordering"
+        compileSdk = 37
+        minSdk = 21
+    }
+
+    jvm("desktop")
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation("org.jetbrains.compose.foundation:foundation:${libs.versions.compose.multiplatform.get()}")
+        }
+    }
 }

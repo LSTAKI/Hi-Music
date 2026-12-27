@@ -1,14 +1,6 @@
 plugins {
-    alias(libs.plugins.android.library)
-}
-
-android {
-    namespace = "app.himusic.core.data"
-    compileSdk { version = release(37) { minorApiLevel = 2 } }
-
-    defaultConfig {
-        minSdk = 21
-    }
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
 }
 
 kotlin {
@@ -19,10 +11,21 @@ kotlin {
             "-Xconsistent-data-class-copy-visibility"
         )
     }
-}
 
-dependencies {
-    implementation(libs.core.ktx)
+    android {
+        namespace = "app.himusic.core.data"
+        compileSdk = 37
+        minSdk = 21
+    }
 
-    api(libs.kotlin.datetime)
+    jvm("desktop")
+
+    sourceSets {
+        commonMain.dependencies {
+            api(libs.kotlin.datetime)
+        }
+        androidMain.dependencies {
+            implementation(libs.core.ktx)
+        }
+    }
 }
