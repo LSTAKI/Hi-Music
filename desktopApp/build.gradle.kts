@@ -13,6 +13,7 @@ kotlin {
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.compose.material3:material3:1.10.0-alpha05")
+    implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
 
     implementation(projects.core.data)
     implementation(projects.core.ui)
