@@ -23,3 +23,5 @@ jniLibs/
 TODO.md
 *.jks
 *.keystore
+device_logs.txt
+*.log
