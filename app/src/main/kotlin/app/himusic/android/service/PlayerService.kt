@@ -81,7 +81,6 @@ import app.himusic.android.utils.ConditionalCacheDataSourceFactory
 import app.himusic.android.utils.GlyphInterface
 import app.himusic.android.utils.InvincibleService
 import app.himusic.android.utils.TimerJob
-import app.himusic.android.utils.YouTubeDLResponse
 import app.himusic.android.utils.YouTubeRadio
 import app.himusic.android.utils.activityPendingIntent
 import app.himusic.android.utils.asDataSource
@@ -122,6 +121,7 @@ import app.himusic.providers.innertube.models.bodies.PlayerBody
 import app.himusic.providers.innertube.models.bodies.SearchBody
 import app.himusic.providers.innertube.requests.player
 import app.himusic.providers.innertube.requests.searchPage
+import app.himusic.providers.innertube.utils.NewPipeExtractorHelper
 import app.himusic.providers.innertube.utils.from
 import app.himusic.providers.sponsorblock.SponsorBlock
 import app.himusic.providers.sponsorblock.models.Action
@@ -1404,18 +1404,23 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                     val body = runBlocking(Dispatchers.IO) {
                         Innertube.player(PlayerBody(videoId = mediaId))
                     }?.getOrNull()
+                    if (body?.videoDetails?.videoId != null && body.videoDetails?.videoId != mediaId) {
+                        throw VideoIdMismatchException()
+                    }
                     val youtubeFormat = body?.streamingData?.highestQualityFormat
 
-                    val info = runCatching {
-                        Dependencies.runDownload(mediaId)
-                    }.mapCatching {
-                        YouTubeDLResponse.fromString(it)
-                    }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
-                    if (info?.id != mediaId) throw VideoIdMismatchException()
-                    val format = info.formats?.firstOrNull { it.formatId == info.formatId }
+                    val extracted = if (youtubeFormat?.url == null) {
+                        runCatching {
+                            runBlocking(Dispatchers.IO) {
+                                NewPipeExtractorHelper.extractAudioStream(mediaId)
+                            }
+                        }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+                    } else null
 
-                    val uri =
-                        runCatching { info.url?.toUri() }.getOrNull() ?: throw UnplayableException()
+                    val resolvedUrl = youtubeFormat?.url ?: extracted?.url
+                    val uri = runCatching { resolvedUrl?.toUri() }.getOrNull()
+                        ?: throw UnplayableException()
+                    val contentLength = youtubeFormat?.contentLength ?: extracted?.contentLength
 
                     val mediaItem = runCatching {
                         runBlocking(Dispatchers.IO) { findMediaItem(mediaId) }
@@ -1423,9 +1428,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
                     val extras = mediaItem?.mediaMetadata?.extras?.songBundle
                     if (extras?.durationText == null) {
-                        body
-                            ?.streamingData
-                            ?.highestQualityFormat
+                        youtubeFormat
                             ?.approxDurationMs
                             ?.div(1000)
                             ?.let(DateUtils::formatElapsedTime)
@@ -1442,11 +1445,11 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                             Database.insert(
                                 Format(
                                     songId = mediaId,
-                                    itag = info.formatId?.toIntOrNull(),
-                                    mimeType = youtubeFormat?.mimeType,
-                                    bitrate = format?.abr?.let { it * 1000 }?.toLong(),
+                                    itag = youtubeFormat?.itag ?: extracted?.itag,
+                                    mimeType = youtubeFormat?.mimeType ?: extracted?.mimeType,
+                                    bitrate = youtubeFormat?.bitrate ?: extracted?.bitrate,
                                     loudnessDb = body?.playerConfig?.audioConfig?.normalizedLoudnessDb,
-                                    contentLength = info.fileSize,
+                                    contentLength = contentLength,
                                     lastModified = youtubeFormat?.lastModified
                                 )
                             )
@@ -1455,13 +1458,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
                     uriCache.push(
                         key = mediaId,
-                        meta = info.fileSize,
+                        meta = contentLength,
                         uri = uri
                     )
 
                     dataSpec
                         .withUri(uri)
-                        .ranged(info.fileSize)
+                        .ranged(contentLength)
                 }
             }
         }.handleUnknownErrors {

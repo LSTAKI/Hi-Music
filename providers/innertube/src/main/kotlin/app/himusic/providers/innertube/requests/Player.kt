@@ -41,7 +41,7 @@ private suspend fun Innertube.tryContexts(
             }.body<PlayerResponse>().also { logger.info("Got $it") }
         }
             ?.getOrNull()
-            ?.takeIf { checkIsValid && it.isValid }
+            ?.takeIf { !checkIsValid || it.isValid }
             ?.let {
                 return it.copy(
                     cpn = cpn,
@@ -64,6 +64,7 @@ suspend fun Innertube.player(
     tryContexts(
         body = body,
         checkIsValid = checkIsValid,
+        Context.DefaultAndroidVR,
         Context.DefaultIOS,
         Context.DefaultWeb,
         Context.DefaultAndroidMusic,

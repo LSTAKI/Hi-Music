@@ -172,6 +172,23 @@ data class Context(
                 music = false
             )
         )
+
+        val DefaultAndroidVR = Context(
+            client = Client(
+                clientId = 28,
+                clientName = "ANDROID_VR",
+                clientVersion = "1.60.19",
+                platform = "MOBILE",
+                deviceMake = "Oculus",
+                deviceModel = "Quest 3",
+                osName = "Android",
+                osVersion = "12L",
+                androidSdkVersion = 32,
+                userAgent = UserAgents.ANDROID_VR,
+                apiKey = "AIzaSyAOghZGza2MQSZkY_zfZ370N-PUdXEo8AI",
+                music = false
+            )
+        )
     }
 }
 
@@ -193,4 +210,6 @@ object UserAgents {
         "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 11) gzip"
     const val IOS = "com.google.ios.youtube/20.03.02 (iPhone16,2; U; CPU iOS 18_2_1 like Mac OS X;)"
     const val TV = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version"
+    const val ANDROID_VR =
+        "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 }

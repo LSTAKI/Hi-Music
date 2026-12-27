@@ -56,3 +56,9 @@
 
 -keep class org.brotli.dec.DictionaryData
 -keepnames class org.brotli.dec.Dictionary
+
+-dontwarn java.beans.BeanDescriptor
+-dontwarn java.beans.BeanInfo
+-dontwarn java.beans.IntrospectionException
+-dontwarn java.beans.Introspector
+-dontwarn java.beans.PropertyDescriptor

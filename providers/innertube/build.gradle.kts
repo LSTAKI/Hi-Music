@@ -16,6 +16,9 @@ dependencies {
     implementation(libs.ktor.client.serialization)
     implementation(libs.ktor.serialization.json)
     implementation(libs.log4j)
+    implementation(libs.newpipe.extractor)
+
+    testImplementation(kotlin("test"))
 }
 
 kotlin {
