@@ -21,3 +21,5 @@ jniLibs/
 /result*
 /repl-result*
 TODO.md
+*.jks
+*.keystore
