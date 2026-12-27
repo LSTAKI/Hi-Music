@@ -92,6 +92,7 @@ import app.himusic.android.utils.forcePlayFromBeginning
 import app.himusic.android.utils.forceSeekToNext
 import app.himusic.android.utils.forceSeekToPrevious
 import app.himusic.android.utils.get
+import app.himusic.android.utils.handleRangeErrors
 import app.himusic.android.utils.handleUnknownErrors
 import app.himusic.android.utils.intent
 import app.himusic.android.utils.mediaItems
@@ -1334,7 +1335,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
     companion object {
         private const val DEFAULT_CACHE_DIRECTORY = "exoplayer"
-        private const val DEFAULT_CHUNK_LENGTH = 512 * 1024L
+        // 10 MB chunk avoids frequent mid-song re-requests while remaining cache-friendly
+        private const val DEFAULT_CHUNK_LENGTH = 10 * 1024 * 1024L
 
         fun createDatabaseProvider(context: Context) = StandaloneDatabaseProvider(context)
         fun createCache(
@@ -1364,23 +1366,29 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         ): DataSource.Factory = ResolvingDataSource.Factory(
             ConditionalCacheDataSourceFactory(
                 cacheDataSourceFactory = cache.readOnlyWhen { PlayerPreferences.pauseCache }.asDataSource,
-                upstreamDataSourceFactory = context.defaultDataSource,
+                upstreamDataSourceFactory = context.defaultDataSource.handleRangeErrors(),
                 shouldCache = { !it.isLocal }
             )
         ) { dataSpec ->
             val mediaId = dataSpec.key?.removePrefix("https://youtube.com/watch?v=")
                 ?: error("A key must be set")
 
-            fun DataSpec.ranged(contentLength: Long?) = contentLength?.let {
-                if (chunkLength == null) return@let null
+            fun DataSpec.ranged(contentLength: Long?, userAgent: String? = null): DataSpec {
+                val withHeaders = if (userAgent != null) {
+                    withAdditionalHeaders(mapOf("User-Agent" to userAgent))
+                } else {
+                    this
+                }
+                return contentLength?.let {
+                    if (chunkLength == null) return@let null
 
-                val start = dataSpec.uriPositionOffset
-                val length = (contentLength - start).coerceAtMost(chunkLength)
-                val rangeText = "$start-${start + length}"
+                    val start = dataSpec.uriPositionOffset
+                    val length = (contentLength - start).coerceAtMost(chunkLength)
+                    if (length <= 0L) return@let null
 
-                this.subrange(start, length)
-                    .withAdditionalHeaders(mapOf("Range" to "bytes=$rangeText"))
-            } ?: this
+                    withHeaders.subrange(start, length)
+                } ?: withHeaders
+            }
 
             if (
                 dataSpec.isLocal || (
@@ -1408,6 +1416,9 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         throw VideoIdMismatchException()
                     }
                     val youtubeFormat = body?.streamingData?.highestQualityFormat
+                    val clientUserAgent = if (youtubeFormat?.url != null) {
+                        body.context?.client?.userAgent
+                    } else null
 
                     val extracted = if (youtubeFormat?.url == null) {
                         runCatching {
@@ -1464,7 +1475,7 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
                     dataSpec
                         .withUri(uri)
-                        .ranged(contentLength)
+                        .ranged(contentLength, clientUserAgent)
                 }
             }
         }.handleUnknownErrors {
