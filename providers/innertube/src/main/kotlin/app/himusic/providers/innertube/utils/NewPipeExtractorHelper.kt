@@ -64,14 +64,18 @@ object NewPipeExtractorHelper {
         true
     }
 
+    @Volatile
+    private var warmedUp = false
+
     /**
-     * Pre-initializes NewPipeExtractor and Rhino on a background thread so the first
-     * song playback does not pay the cold-start initialization cost.
+     * Pre-initializes NewPipeExtractor, fetches YouTube's player JS, and compiles the
+     * Rhino JS solver in the background so the first song playback starts immediately.
      */
     fun warmUp() {
+        if (warmedUp) return
+        warmedUp = true
         runCatching {
-            if (!initialized) return
-            ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+            extractAudioStream("dQw4w9WgXcQ")
         }
     }
 

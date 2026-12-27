@@ -17,6 +17,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.PresetReverb
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.support.v4.media.session.MediaSessionCompat
@@ -129,6 +130,7 @@ import app.himusic.providers.sponsorblock.SponsorBlock
 import app.himusic.providers.sponsorblock.models.Action
 import app.himusic.providers.sponsorblock.models.Category
 import app.himusic.providers.sponsorblock.requests.segments
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -187,6 +189,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
     private lateinit var mediaSession: MediaSession
     private lateinit var cache: Cache
     private lateinit var player: ExoPlayer
+
+    private val streamUriCache = UriCache<String, Long?>()
 
     private val defaultActions =
         PlaybackState.ACTION_PLAY or
@@ -515,6 +519,24 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         maybeRecoverPlaybackError()
         maybeNormalizeVolume()
         maybeProcessRadio()
+
+        val nextMediaItem = if (player.hasNextMediaItem()) {
+            player.getMediaItemAt(player.nextMediaItemIndex)
+        } else null
+        val nextId = nextMediaItem?.takeUnless { it.isLocal }?.mediaId
+        if (nextId != null && streamUriCache[nextId] == null) {
+            coroutineScope.launch(Dispatchers.IO) {
+                runCatching {
+                    resolveStream(nextId)?.let { resolved ->
+                        streamUriCache.push(
+                            key = nextId,
+                            meta = resolved.contentLength,
+                            uri = resolved.uri
+                        )
+                    }
+                }
+            }
+        }
 
         with(bitmapProvider) {
             when {
@@ -1079,7 +1101,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                 }
             },
             context = applicationContext,
-            cache = cache
+            cache = cache,
+            uriCache = streamUriCache
         ),
         /* extractorsFactory = */
         DefaultExtractorsFactory()
@@ -1365,6 +1388,83 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
             SimpleCache(directory, cacheEvictor, createDatabaseProvider(context))
         }
 
+        internal data class ResolvedStream(
+            val uri: Uri,
+            val itag: Int?,
+            val mimeType: String?,
+            val bitrate: Long?,
+            val loudnessDb: Float?,
+            val contentLength: Long?,
+            val lastModified: Long?,
+            val approxDurationMs: Long?,
+            val userAgent: String?
+        )
+
+        internal suspend fun resolveStream(mediaId: String): ResolvedStream? = coroutineScope {
+            val winner = CompletableDeferred<ResolvedStream?>()
+
+            val innertubeJob = launch {
+                val body = Innertube.player(PlayerBody(videoId = mediaId))?.getOrNull()
+                if (body?.videoDetails?.videoId != null && body.videoDetails?.videoId != mediaId) {
+                    throw VideoIdMismatchException()
+                }
+                val format = body?.streamingData?.highestQualityFormat
+                val url = format?.url
+                val uri = runCatching { url?.toUri() }.getOrNull()
+                if (body != null && format != null && uri != null) {
+                    winner.complete(
+                        ResolvedStream(
+                            uri = uri,
+                            itag = format.itag,
+                            mimeType = format.mimeType,
+                            bitrate = format.bitrate,
+                            loudnessDb = body.playerConfig?.audioConfig?.normalizedLoudnessDb,
+                            contentLength = format.contentLength,
+                            lastModified = format.lastModified,
+                            approxDurationMs = format.approxDurationMs,
+                            userAgent = body.context?.client?.userAgent
+                        )
+                    )
+                }
+            }
+
+            val newPipeJob = launch {
+                val extracted = runCatching {
+                    NewPipeExtractorHelper.extractAudioStream(mediaId)
+                }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+                val uri = runCatching { extracted?.url?.toUri() }.getOrNull()
+                if (uri != null) {
+                    winner.complete(
+                        ResolvedStream(
+                            uri = uri,
+                            itag = extracted?.itag,
+                            mimeType = extracted?.mimeType,
+                            bitrate = extracted?.bitrate,
+                            loudnessDb = null,
+                            contentLength = extracted?.contentLength,
+                            lastModified = null,
+                            approxDurationMs = null,
+                            userAgent = null
+                        )
+                    )
+                }
+            }
+
+            val reaperJob = launch {
+                innertubeJob.join()
+                newPipeJob.join()
+                winner.complete(null)
+            }
+
+            try {
+                winner.await()
+            } finally {
+                innertubeJob.cancel()
+                newPipeJob.cancel()
+                reaperJob.cancel()
+            }
+        }
+
         @Suppress("CyclomaticComplexMethod")
         fun createYouTubeDataSourceResolverFactory(
             context: Context,
@@ -1418,38 +1518,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .withUri(cachedUri.uri)
                         .ranged(cachedUri.meta)
                 } ?: run {
-                    val (body, extracted) = runBlocking(Dispatchers.IO) {
-                        coroutineScope {
-                            val innertubeDeferred = async {
-                                Innertube.player(PlayerBody(videoId = mediaId))?.getOrNull()
-                            }
-                            val newPipeDeferred = async {
-                                runCatching {
-                                    NewPipeExtractorHelper.extractAudioStream(mediaId)
-                                }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
-                            }
-                            val innertubeBody = innertubeDeferred.await()
-                            val directUrl = innertubeBody?.streamingData?.highestQualityFormat?.url
-                            if (directUrl != null) {
-                                newPipeDeferred.cancel()
-                                innertubeBody to null
-                            } else {
-                                innertubeBody to newPipeDeferred.await()
-                            }
-                        }
-                    }
-                    if (body?.videoDetails?.videoId != null && body.videoDetails?.videoId != mediaId) {
-                        throw VideoIdMismatchException()
-                    }
-                    val youtubeFormat = body?.streamingData?.highestQualityFormat
-                    val clientUserAgent = if (youtubeFormat?.url != null) {
-                        body.context?.client?.userAgent
-                    } else null
+                    val resolved = runBlocking(Dispatchers.IO) {
+                        resolveStream(mediaId)
+                    } ?: throw UnplayableException()
 
-                    val resolvedUrl = youtubeFormat?.url ?: extracted?.url
-                    val uri = runCatching { resolvedUrl?.toUri() }.getOrNull()
-                        ?: throw UnplayableException()
-                    val contentLength = youtubeFormat?.contentLength ?: extracted?.contentLength
+                    val uri = resolved.uri
+                    val contentLength = resolved.contentLength
+                    val clientUserAgent = resolved.userAgent
 
                     val mediaItem = runCatching {
                         runBlocking(Dispatchers.IO) { findMediaItem(mediaId) }
@@ -1457,8 +1532,8 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
 
                     val extras = mediaItem?.mediaMetadata?.extras?.songBundle
                     if (extras?.durationText == null) {
-                        youtubeFormat
-                            ?.approxDurationMs
+                        resolved
+                            .approxDurationMs
                             ?.div(1000)
                             ?.let(DateUtils::formatElapsedTime)
                             ?.removePrefix("0")
@@ -1474,12 +1549,12 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                             Database.insert(
                                 Format(
                                     songId = mediaId,
-                                    itag = youtubeFormat?.itag ?: extracted?.itag,
-                                    mimeType = youtubeFormat?.mimeType ?: extracted?.mimeType,
-                                    bitrate = youtubeFormat?.bitrate ?: extracted?.bitrate,
-                                    loudnessDb = body?.playerConfig?.audioConfig?.normalizedLoudnessDb,
+                                    itag = resolved.itag,
+                                    mimeType = resolved.mimeType,
+                                    bitrate = resolved.bitrate,
+                                    loudnessDb = resolved.loudnessDb,
                                     contentLength = contentLength,
-                                    lastModified = youtubeFormat?.lastModified
+                                    lastModified = resolved.lastModified
                                 )
                             )
                         }
