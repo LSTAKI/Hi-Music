@@ -10,20 +10,8 @@ import app.himusic.core.ui.Darkness
 import app.himusic.core.ui.ThumbnailRoundness
 
 object AppearancePreferences : GlobalPreferencesHolder() {
-    var colorSource by enum(
-        when (OldPreferences.oldColorPaletteName) {
-            ColorPaletteName.Default, ColorPaletteName.PureBlack -> ColorSource.Default
-            ColorPaletteName.Dynamic, ColorPaletteName.AMOLED -> ColorSource.Dynamic
-            ColorPaletteName.MaterialYou -> ColorSource.MaterialYou
-        }
-    )
-    var colorMode by enum(
-        when (OldPreferences.oldColorPaletteMode) {
-            ColorPaletteMode.Light -> ColorMode.Light
-            ColorPaletteMode.Dark -> ColorMode.Dark
-            ColorPaletteMode.System -> ColorMode.System
-        }
-    )
+    var colorSource by enum(ColorSource.MaterialYou)
+    var colorMode by enum(ColorMode.Dark)
     var darkness by enum(
         when (OldPreferences.oldColorPaletteName) {
             ColorPaletteName.Default, ColorPaletteName.Dynamic, ColorPaletteName.MaterialYou -> Darkness.Normal

@@ -96,19 +96,8 @@ fun Controls(
         targetValueByState = { if (it) 16.dp else 32.dp }
     )
 
-    if (media != null && binder != null) when (layout) {
-        PlayerPreferences.PlayerLayout.Classic -> ClassicControls(
-            media = media,
-            binder = binder,
-            shouldBePlaying = shouldBePlaying,
-            position = position,
-            likedAt = likedAt,
-            setLikedAt = setLikedAt,
-            playButtonRadius = playButtonRadius,
-            modifier = modifier
-        )
-
-        PlayerPreferences.PlayerLayout.New -> ModernControls(
+    if (media != null && binder != null) {
+        ClassicControls(
             media = media,
             binder = binder,
             shouldBePlaying = shouldBePlaying,

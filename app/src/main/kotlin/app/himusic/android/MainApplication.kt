@@ -95,6 +95,7 @@ import app.himusic.android.utils.toast
 import app.himusic.compose.persist.LocalPersistMap
 import app.himusic.compose.persist.PersistMap
 import app.himusic.compose.preferences.PreferencesHolder
+import app.himusic.core.ui.ColorMode
 import app.himusic.core.ui.Darkness
 import app.himusic.core.ui.Dimensions
 import app.himusic.core.ui.LocalAppearance
@@ -198,7 +199,7 @@ class MainActivity : ComponentActivity(), MonetColorsChangedListener {
         val sampleBitmap = vm.binder.collectProvidedBitmapAsState()
         val appearance = appearance(
             source = colorSource,
-            mode = colorMode,
+            mode = ColorMode.Dark,
             darkness = darkness,
             fontFamily = fontFamily,
             materialAccentColor = Color(monet.getAccentColor(this@MainActivity)),
