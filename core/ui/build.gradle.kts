@@ -28,6 +28,7 @@ kotlin {
             implementation("org.jetbrains.compose.ui:ui:${libs.versions.compose.multiplatform.get()}")
             implementation("org.jetbrains.compose.ui:ui-util:${libs.versions.compose.multiplatform.get()}")
             implementation("org.jetbrains.compose.material3:material3:1.10.0-alpha05")
+            api("org.jetbrains.compose.components:components-resources:${libs.versions.compose.multiplatform.get()}")
         }
         androidMain.dependencies {
             implementation(libs.core.ktx)

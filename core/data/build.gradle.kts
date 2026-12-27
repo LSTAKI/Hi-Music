@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -23,6 +24,12 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(libs.kotlin.datetime)
+            api(libs.kotlin.coroutines)
+        }
+        val desktopMain by getting {
+            dependencies {
+                implementation(libs.ktor.serialization.json)
+            }
         }
         androidMain.dependencies {
             implementation(libs.core.ktx)
