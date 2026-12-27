@@ -65,7 +65,6 @@ suspend fun Innertube.player(
         body = body,
         checkIsValid = checkIsValid,
         Context.DefaultAndroidVR,
-        Context.DefaultAndroidMusic,
         Context.DefaultTV
     )
 }

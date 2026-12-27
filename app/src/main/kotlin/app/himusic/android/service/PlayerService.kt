@@ -49,6 +49,7 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -132,6 +133,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -299,7 +302,13 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
         )
 
         cache = createCache(this)
+        coroutineScope.launch(Dispatchers.IO) { NewPipeExtractorHelper.warmUp() }
         player = ExoPlayer.Builder(this, createRendersFactory(), createMediaSourceFactory())
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
+                    .build()
+            )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setAudioAttributes(
@@ -1409,23 +1418,32 @@ class PlayerService : InvincibleService(), Player.Listener, PlaybackStatsListene
                         .withUri(cachedUri.uri)
                         .ranged(cachedUri.meta)
                 } ?: run {
-                    val body = runBlocking(Dispatchers.IO) {
-                        Innertube.player(PlayerBody(videoId = mediaId))
-                    }?.getOrNull()
+                    val (body, extracted) = runBlocking(Dispatchers.IO) {
+                        coroutineScope {
+                            val innertubeDeferred = async {
+                                Innertube.player(PlayerBody(videoId = mediaId))?.getOrNull()
+                            }
+                            val newPipeDeferred = async {
+                                runCatching {
+                                    NewPipeExtractorHelper.extractAudioStream(mediaId)
+                                }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
+                            }
+                            val innertubeBody = innertubeDeferred.await()
+                            val directUrl = innertubeBody?.streamingData?.highestQualityFormat?.url
+                            if (directUrl != null) {
+                                newPipeDeferred.cancel()
+                                innertubeBody to null
+                            } else {
+                                innertubeBody to newPipeDeferred.await()
+                            }
+                        }
+                    }
                     if (body?.videoDetails?.videoId != null && body.videoDetails?.videoId != mediaId) {
                         throw VideoIdMismatchException()
                     }
                     val youtubeFormat = body?.streamingData?.highestQualityFormat
                     val clientUserAgent = if (youtubeFormat?.url != null) {
                         body.context?.client?.userAgent
-                    } else null
-
-                    val extracted = if (youtubeFormat?.url == null) {
-                        runCatching {
-                            runBlocking(Dispatchers.IO) {
-                                NewPipeExtractorHelper.extractAudioStream(mediaId)
-                            }
-                        }.also { it.exceptionOrNull()?.printStackTrace() }.getOrNull()
                     } else null
 
                     val resolvedUrl = youtubeFormat?.url ?: extracted?.url
