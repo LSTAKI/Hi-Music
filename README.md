@@ -1,5 +1,5 @@
 <div align="center">
-    <img src="./app/src/main/ic_launcher-playstore.png" width="128" height="128" style="display: block; margin: 0 auto"/>
+    <img src="./HI_music_logo.webp" width="128" height="128" style="display: block; margin: 0 auto"/>
     <h1>HiMusic</h1>
     <p>An Android application for seamless music streaming</p>
 </div>
