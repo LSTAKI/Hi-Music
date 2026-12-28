@@ -777,6 +777,7 @@ private fun MaterialPlayerBar(
                             )
                         }
                     }
+                    MusicVisualizer(isPlaying = state.isPlaying)
                 }
 
                 Row(
